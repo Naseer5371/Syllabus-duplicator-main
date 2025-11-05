@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>RWES — Syllabus Duplicator (A4, combined PDF)</title>
+
+<!-- Tools -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+
+<style>
+  :root{
+    --a4-w:210mm;
+    --a4-h:297mm;
+    --accent:#0f62fe;
+    --muted:#6b7280;
+    --border:#c9d2db;
+  }
+  html,body{height:100%;margin:0;background:#f7f9fc;font-family:Inter,system-ui,Segoe UI,Roboto,Arial;color:#111;}
+  .container{max-width:1100px;margin:18px auto;padding:14px;}
+  .header{display:flex;align-items:center;gap:12px;margin-bottom:12px;}
+  .brand{font-weight:700;color:var(--accent);font-size:18px;}
+  .subtle{color:var(--muted);font-size:13px;}
+  /* Controls */
+  .controls{background:#fff;padding:12px;border-radius:10px;box-shadow:0 6px 18px rgba(12,20,40,0.04);display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px;}
+  .controls select,.controls input,.controls button{padding:8px 10px;border-radius:8px;border:1px solid #e6eef6;font-size:14px;}
+  .controls button{background:linear-gradient(90deg,var(--accent),#06b6d4);color:#fff;border:0;cursor:pointer;font-weight:600;}
+  .controls .hint{margin-left:auto;color:var(--muted);font-size:13px}
+  /* Modal preview (same-page popup) hidden by default */
+  .modal-overlay{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.6);z-index:9999;padding:18px;}
+  .modal-content{width:calc(100% - 40px);max-width:1000px;height:calc(100% - 60px);background:#fff;border-radius:12px;padding:12px;overflow:auto;position:relative;box-shadow:0 20px 60px rgba(2,6,23,0.3);}
+  .modal-header{display:flex;justify-content:space-between;align-items:center;padding:6px 4px;border-bottom:1px solid #eef6ff;margin-bottom:8px;}
+  .modal-actions{display:flex;gap:8px;align-items:center;}
+  .btn-ghost{background:transparent;border:1px dashed #cbd5e1;padding:6px 10px;border-radius:8px;cursor:pointer;color:#334155}
+  /* A4 preview block (single page) inside modal - exactly sized */
+  .a4-block{width:var(--a4-w);height:var(--a4-h);background:#fff;margin:8px auto;box-shadow:0 8px 30px rgba(2,6,23,0.12);overflow:hidden}
+  /* Three equal sheets */
+  .sheet{position:relative;width:100%;height:calc(297mm / 3);padding:12px 14px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:flex-start;gap:8px;}
+  .sheet-frame{height:100%;border:1px solid var(--border);box-sizing:border-box;padding:8px;display:flex;flex-direction:column;justify-content:flex-start;background:#fff;}
+  .separator{height:2px;border-top:1px dashed #9ca3af;margin:0}
+  .sheet-top{display:flex;justify-content:space-between;align-items:center;gap:10px;}
+  .school-name{font-weight:700;color:var(--accent);font-size:14px;text-align:center;flex:1;}
+  .logo-img{width:56px;height:56px;object-fit:contain;}
+  .meta{font-size:11px;color:var(--muted);text-align:right;min-width:140px;}
+  /* Watermark per sheet */
+  .watermark {position:absolute;left:50%;top:50%;width:90mm;height:90mm;transform:translate(-50%,-50%);background-image:url('/images/logo.png');background-repeat:no-repeat;background-position:center;background-size:contain;opacity:0.09;pointer-events:none;z-index:0;}
+  .sheet-table{width:100%;border-collapse:collapse;font-size:11.5px;z-index:1;position:relative;}
+  .sheet-table thead th{background:#fafcff;color:var(--accent);font-weight:700;padding:6px 8px;border:1px solid #eef6ff;text-align:left;}
+  .sheet-table tbody td{padding:8px;border:1px solid #f0f6fb;vertical-align:middle;background:transparent;}
+  .break-cell{background:#fff8e6;color:#7a4b00;font-weight:600;text-align:center;}
+  /* Edit area */
+  .edit-area{margin-top:14px;background:#fff;padding:12px;border-radius:10px;box-shadow:0 6px 18px rgba(12,20,40,0.04);}
+  .rows{margin-top:10px;display:flex;flex-direction:column;gap:8px;}
+  .row-edit{display:flex;gap:8px;align-items:center;padding:8px;border-radius:8px;border:1px solid #eef6ff;background:#fff;}
+  .row-edit select,.row-edit input{padding:8px;border-radius:8px;border:1px solid #e6edf3;font-size:13px;}
+  .row-edit .flex1{flex:1;}
+  .note-small{font-size:13px;color:var(--muted);margin-top:8px}
+  @media (max-width:980px){
+    .modal-content{max-width:94%}
+    .a4-block{transform:scale(0.72);transform-origin:top center;width:100%;height:auto}
+  }
+  @media print{
+    .container > *:not(.modal-overlay){display:none}
+    body{background:white}
+    .modal-overlay{display:flex}
+    .watermark{opacity:0.09}
+    .separator{display:block}
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <div class="brand">RWES — Syllabus Duplicator</div>
+    <div class="subtle">The Right-Way Education System, Quetta</div>
+  </div>
+
+  <div class="controls" role="region" aria-label="Controls">
+    <label>
+      Class
+      <select id="classSelect" style="min-width:140px">
+        <!-- change these class names as you need -->
+        
+        <option> 1</option><option> 2</option><option> 3</option><option> 4</option><option> 5</option><option> 6</option><option> 7</option>
+      </select>
+    </label>
+
+    <label>
+      Section
+      <select id="sectionSelect" style="min-width:80px">
+        <option>A</option><option>B</option>
+      </select>
+    </label>
+
+    <button onclick="addLesson()">➕ Add Lesson</button>
+    <button onclick="addBreak()">☕ Add Break</button>
+    <button onclick="autoFillDatesNext()">🗓 Auto-fill Next Dates</button>
+
+    <button id="saveBtn" onclick="saveForClass()" title="Save current slip for selected class">💾 Save for Class</button>
+
+    <div style="display:flex;gap:8px;margin-left:auto;">
+      <button onclick="previewSelectedClass()">👁 Preview</button>
+      <button onclick="downloadAllGeneratedPdf()">📄 Download All Generated Classes (PDF)</button>
+    </div>
+
+    <div class="hint">Only saved/generated classes will be included in the combined PDF.</div>
+  </div>
+
+  <div class="edit-area" aria-hidden="false">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <div class="subtle">Edit lessons & breaks. Click <strong>Save for Class</strong> to store the slip for the selected class.</div>
+      <div><button class="btn-ghost" onclick="clearAll()">Clear All</button></div>
+    </div>
+
+    <div id="rows" class="rows" aria-live="polite"></div>
+
+    <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
+      <button onclick="addLesson()">➕ Add Lesson</button>
+      <button onclick="addBreak()">☕ Add Break</button>
+      <button onclick="autoFillDatesNext()">🗓 Auto-fill Next Dates</button>
+      <button onclick="saveForClass()" class="btn-ghost">💾 Save for Class</button>
+    </div>
+
+    <div class="note-small">Subjects: English, General Science, Computer, Islamiyat, Taleem-e-Qura'an, Urdu, English & Urdu Dictation, Mathematics</div>
+  </div>
+</div>
+
+<!-- Modal preview (same-page popup) -->
+<div id="previewModal" class="modal-overlay" role="dialog" aria-modal="true" aria-hidden="true">
+  <div class="modal-content" role="document">
+    <div class="modal-header">
+      <div style="font-weight:700">Preview — <span id="previewTitle">Class Preview</span></div>
+      <div class="modal-actions">
+        <button class="btn-ghost" id="printPreviewBtn">Print Preview</button>
+        <button id="downloadPdfBtn">Download PDF</button>
+        <button class="btn-ghost" onclick="closePreview()">Close Preview</button>
+      </div>
+    </div>
+
+    <div id="modalBody">
+      <!-- A4 block(s) will be injected here -->
+      <div id="a4Container" style="display:flex;justify-content:center;"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* SUBJECT LIST */
+const SUBJECTS = [
+  "English",
+  "General Science",
+  "Computer",
+  "Islamiyat",
+  "Taleem-e-Qura'an",
+  "Urdu",
+  "Mathematics",
+  "English & Urdu Dictation"
+];
+
+/* Stored generated slips: key = `${className}::${section}` -> array of rows */
+const generated = {}; // saved slips
+
+const rowsContainer = document.getElementById('rows');
+let rows = []; // array of {id, type, elements...}
+
+/* helpers */
+function uid(){ return Date.now().toString(36) + Math.floor(Math.random()*999); }
+function escapeHtml(s){ if(!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+/* create lesson row */
+function addLesson(data = {}) {
+  const id = uid();
+  const wrap = document.createElement('div'); wrap.className='row-edit'; wrap.dataset.id = id;
+  const subject = document.createElement('select');
+  const empty = document.createElement('option'); empty.text='Subject'; subject.appendChild(empty);
+  SUBJECTS.forEach(s => { const o = document.createElement('option'); o.value = s; o.text = s; if(data.subject===s) o.selected = true; subject.appendChild(o); });
+
+  const topic = document.createElement('input'); topic.type='text'; topic.placeholder='Lesson / Topic'; topic.className='flex1'; if(data.topic) topic.value = data.topic;
+  const date = document.createElement('input'); date.type='date'; if(data.date) date.value = data.date;
+  const day = document.createElement('input'); day.type='text'; day.placeholder='Day'; day.readOnly=true; day.style.width='110px';
+  if(data.date) setDayFromDate(date, day);
+
+  date.addEventListener('change', ()=>{ setDayFromDate(date, day); });
+  [subject, topic, date].forEach(e => e.addEventListener('input', syncPreviewSilent));
+
+  const rem = document.createElement('button'); rem.className='btn-ghost'; rem.textContent='Remove'; rem.onclick = ()=>{ wrap.remove(); rows = rows.filter(r=>r.id!==id); };
+
+  wrap.appendChild(subject); wrap.appendChild(topic); wrap.appendChild(date); wrap.appendChild(day); wrap.appendChild(rem);
+  rowsContainer.appendChild(wrap);
+  rows.push({ id, type:'lesson', subject, topic, date, day });
+}
+
+/* create break row */
+function addBreak(data = {}) {
+  const id = uid();
+  const wrap = document.createElement('div'); wrap.className='row-edit'; wrap.dataset.id=id; wrap.style.background='#fff8e6';
+  const note = document.createElement('input'); note.type='text'; note.placeholder='Break reason (e.g. Eid Holidays)'; note.className='flex1'; if(data.note) note.value=data.note;
+  const date = document.createElement('input'); date.type='date'; if(data.date) date.value=data.date;
+  const day = document.createElement('input'); day.type='text'; day.placeholder='Day'; day.readOnly=true; day.style.width='110px';
+  if(data.date) setDayFromDate(date, day);
+
+  date.addEventListener('change', ()=>{ setDayFromDate(date, day); });
+  note.addEventListener('input', syncPreviewSilent);
+
+  const rem = document.createElement('button'); rem.className='btn-ghost'; rem.textContent='Remove'; rem.onclick = ()=>{ wrap.remove(); rows = rows.filter(r=>r.id!==id); };
+
+  wrap.appendChild(note); wrap.appendChild(date); wrap.appendChild(day); wrap.appendChild(rem);
+  rowsContainer.appendChild(wrap);
+  rows.push({ id, type:'break', note, date, day });
+}
+
+/* set day from date (safe timezone) */
+// Format the date input (dd/mm/yyyy)
+function formatDateInput(dateEl) {
+  if(!dateEl.value) return '';
+  const d = new Date(dateEl.value + 'T00:00:00');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+// Show only the day name (Monday, Tuesday, etc.)
+function setDayFromDate(dateEl, dayEl){
+  if(!dateEl.value){ dayEl.value=''; return; }
+  const d = new Date(dateEl.value + 'T00:00:00');
+  const days = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+  dayEl.value = days[d.getDay()];
+}
+
+
+/* auto-fill next dates */
+function autoFillDatesNext(){
+  const containers = Array.from(rowsContainer.children);
+  if(containers.length === 0){ alert('Add lessons/breaks first.'); return; }
+  let current = null;
+  for(const cont of containers){
+    const d = cont.querySelector('input[type="date"]');
+    if(d && d.value){ current = new Date(d.value + 'T00:00:00'); break; }
+  }
+  if(!current){ alert('Please set at least one date (starting date) in any row to auto-fill from.'); return; }
+  for(const cont of containers){
+    const d = cont.querySelector('input[type="date"]');
+    const day = cont.querySelector('input[readonly]');
+    if(d){
+      if(!d.value){
+        current.setDate(current.getDate() + 1);
+        d.value = current.toISOString().slice(0,10);
+        if(day) setDayFromDate(d, day);
+      } else {
+        current = new Date(d.value + 'T00:00:00');
+        if(day) setDayFromDate(d, day);
+      }
+    }
+  }
+}
+
+/* read current UI rows into value array */
+function readCurrentRows(){
+  const values=[];
+  const containers = Array.from(rowsContainer.children);
+  containers.forEach(cont=>{
+    const id = cont.dataset.id;
+    const r = rows.find(x=>x.id===id);
+    if(!r) return;
+    if(r.type==='lesson'){
+      values.push({ type:'lesson', subject:r.subject.value||'', topic:r.topic.value||'', date:r.date.value||'', day:r.day.value||'' });
+    } else {
+      values.push({ type:'break', note:r.note.value||'Break / Exam Pause', date:r.date.value||'', day:r.day.value||'' });
+    }
+  });
+  return values;
+}
+
+/* save current slip for selected class */
+function saveForClass(){
+  const cls = document.getElementById('classSelect').value;
+  const sec = document.getElementById('sectionSelect').value;
+  const key = `${cls}::${sec}`;
+  const vals = readCurrentRows();
+  if(vals.length===0){ alert('No rows to save. Add lessons or break rows first.'); return; }
+  generated[key] = { className: cls, section: sec, rows: vals, savedAt: new Date().toISOString() };
+  // visual feedback
+  alert(`Saved slip for ${cls} - Section ${sec}.`);
+}
+
+/* build A4 page DOM for given slip data (returns element) */
+function buildA4ForSlip(slip){
+  // Create a container sized to A4 (exact mm width/height using CSS)
+  const a4 = document.createElement('div'); a4.className='a4-block';
+  // Build three identical sheets inside
+  for(let i=0;i<3;i++){
+    const sheet = document.createElement('div'); sheet.className='sheet';
+    const frame = document.createElement('div'); frame.className='sheet-frame';
+    // watermark
+    const wm = document.createElement('div'); wm.className='watermark';
+    frame.appendChild(wm);
+    // top
+    const top = document.createElement('div'); top.className='sheet-top';
+    const name = document.createElement('div'); name.className='school-name'; name.innerText = 'The Right-Way Education System, Quetta';
+    const right = document.createElement('div'); right.style.display='flex'; right.style.alignItems='center'; right.style.gap='05px';
+    const meta = document.createElement('div'); meta.className='meta'; meta.innerHTML = `<div>Class: ${escapeHtml(slip.className)}</div><div>Section: ${escapeHtml(slip.section)}</div>`;
+    const logo = document.createElement('img'); logo.className='logo-img'; logo.src = 'logo.png'; logo.alt='logo';
+    right.appendChild(meta); right.appendChild(logo);
+    top.appendChild(name); top.appendChild(right);
+    frame.appendChild(top);
+    // table
+    const table = document.createElement('table'); table.className='sheet-table';
+    table.innerHTML = `<thead><tr>
+      <th style="width:22%">Subject</th>
+      <th style="width:46%">Lesson / Topic</th>
+      <th style="width:16%">Date</th>
+      <th style="width:16%">Day</th>
+    </tr></thead>`;
+    const tbody = document.createElement('tbody');
+    // rows
+    if(!slip.rows || slip.rows.length===0){
+      const tr = document.createElement('tr'); tr.innerHTML = `<td colspan="4" style="text-align:center;color:var(--muted);padding:10px">No lessons scheduled yet.</td>`;
+      tbody.appendChild(tr);
+    } else {
+      slip.rows.forEach(r=>{
+        if(r.type === 'break'){
+          const tr = document.createElement('tr'); tr.className='break-cell';
+          const note = escapeHtml(r.note || 'Break / Exam Pause');
+          const extra = (r.date||r.day) ? ` — ${escapeHtml(r.date||'')} ${r.day? ' ('+escapeHtml(r.day)+')' : ''}` : '';
+          tr.innerHTML = `<td colspan="4">${note}${extra}</td>`;
+          tbody.appendChild(tr);
+        } else {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td>${escapeHtml(r.subject)}</td><td>${escapeHtml(r.topic)}</td><td>${escapeHtml(r.date)}</td><td>${escapeHtml(r.day)}</td>`;
+          tbody.appendChild(tr);
+        }
+      });
+    }
+    table.appendChild(tbody);
+    frame.appendChild(table);
+    sheet.appendChild(frame);
+    a4.appendChild(sheet);
+    if(i < 2){
+      const sep = document.createElement('div'); sep.className='separator'; a4.appendChild(sep);
+    }
+  }
+  return a4;
+}
+
+/* open preview modal for selected class (use saved slip if available) */
+function previewSelectedClass(){
+  const cls = document.getElementById('classSelect').value;
+  const sec = document.getElementById('sectionSelect').value;
+  const key = `${cls}::${sec}`;
+  let slip;
+  // If there are unsaved changes and user wants to preview current (not saved), we can use current read rows.
+  // We'll prefer saved slip if exists, otherwise use current UI.
+  if(generated[key]) slip = generated[key];
+  else slip = { className: cls, section: sec, rows: readCurrentRows() };
+  openPreviewModalForSlip(slip, `${cls} - Section ${sec}`);
+}
+
+/* open modal and inject A4 */
+function openPreviewModalForSlip(slip, title){
+  document.getElementById('previewTitle').innerText = title || 'Class Preview';
+  const a4Container = document.getElementById('a4Container');
+  a4Container.innerHTML = ''; // clear
+  const a4 = buildA4ForSlip(slip);
+  a4Container.appendChild(a4);
+  // show modal
+  const modal = document.getElementById('previewModal');
+  modal.style.display = 'flex';
+  modal.setAttribute('aria-hidden','false');
+
+  // wire modal buttons
+  document.getElementById('downloadPdfBtn').onclick = () => { downloadSingleSlipPdf(slip); };
+  document.getElementById('printPreviewBtn').onclick = () => { printModalA4(); };
+}
+
+/* close preview */
+function closePreview(){ const modal = document.getElementById('previewModal'); modal.style.display='none'; modal.setAttribute('aria-hidden','true'); document.getElementById('a4Container').innerHTML=''; }
+
+/* Download single slip (modal) as PDF (one page: the A4 block in modal) */
+async function downloadSingleSlipPdf(slip){
+  // Build a4 element (not attached) and render
+  const a4 = buildA4ForSlip(slip);
+  // place offscreen container for rendering
+  const holder = document.createElement('div'); holder.style.position='fixed'; holder.style.left='200%'; holder.style.top='0'; holder.style.opacity='0';
+  holder.appendChild(a4);
+  document.body.appendChild(holder);
+
+  const canvas = await html2canvas(a4, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
+  const imgData = canvas.toDataURL('image/png');
+  const { jsPDF } = window.jspdf;
+  const pdf = new jsPDF('p','mm','a4');
+  pdf.addImage(imgData, 'PNG', 0, 0, 210, 297);
+  const now = new Date(); const dateStr = now.toISOString().slice(0,10);
+  pdf.save(`RWES_Syllabus_${slip.className.replace(/\s+/g,'_')}_${slip.section}_${dateStr}.pdf`);
+  holder.remove();
+}
+
+/* Print the modal's A4 content (open print dialog) */
+function printModalA4(){
+  // Hide non-modal elements using CSS @media print will handle, but we'll open a new window to ensure cleaner print.
+  // However the user asked for same-page modal style: we'll trigger window.print() and CSS will show modal only.
+  window.print();
+}
+
+/* Download All Generated Classes as ONE combined PDF (skips ungenerated) */
+async function downloadAllGeneratedPdf(){
+  const keys = Object.keys(generated);
+  if(keys.length === 0){ alert('No generated/saved classes found. Save slips for classes first.'); return; }
+  // create temporary container to render each A4 and capture
+  const holder = document.createElement('div'); holder.style.position='fixed'; holder.style.left='200%'; holder.style.top='0'; holder.style.opacity='0';
+  document.body.appendChild(holder);
+
+  const { jsPDF } = window.jspdf;
+  const pdf = new jsPDF('p','mm','a4');
+
+  for(let i=0;i<keys.length;i++){
+    const key = keys[i];
+    const slip = generated[key];
+    const a4 = buildA4ForSlip(slip);
+    holder.appendChild(a4);
+    /* Wait for images (logo) to load before rendering */
+    await waitForImages(a4);
+
+    const canvas = await html2canvas(a4, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
+    const imgData = canvas.toDataURL('image/png');
+    if(i === 0){
+      pdf.addImage(imgData, 'PNG', 0, 0, 210, 297);
+    } else {
+      pdf.addPage();
+      pdf.addImage(imgData, 'PNG', 0, 0, 210, 297);
+    }
+    holder.removeChild(a4); // remove after capture
+  }
+
+  document.body.removeChild(holder);
+  const now = new Date(); const dateStr = now.toISOString().slice(0,10);
+  pdf.save(`RWES_Syllabus_${dateStr}.pdf`);
+}
+
+/* utility: wait for images within element to load */
+function waitForImages(el){
+  const imgs = el.querySelectorAll('img');
+  if(imgs.length === 0) return Promise.resolve();
+  const promises = Array.from(imgs).map(img => {
+    if(img.complete) return Promise.resolve();
+    return new Promise(res => { img.onload = img.onerror = res; });
+  });
+  return Promise.all(promises);
+}
+
+/* Download single slip used in modal name wrapper (alias for user convenience) */
+async function downloadSingleSlipPdf_fromModal(){
+  // wrapper in case needed separately
+}
+
+/* Download all wrapper triggered by top-level button */
+function downloadAllGeneratedPdf(){
+  // kept for possible older calls—redirect to async
+  downloadAllGeneratedPdfAsync();
+}
+async function downloadAllGeneratedPdfAsync(){ await downloadAllGeneratedPdf(); }
+
+/* small silent sync function (no live preview) */
+function syncPreviewSilent(){ /* intentionally empty to avoid live preview */ }
+
+/* clear all */
+function clearAll(){ if(!confirm('Clear all rows?')) return; rows = []; rowsContainer.innerHTML=''; }
+
+/* previewSelectedClass helper used earlier */
+document.getElementById('downloadPdfBtn').addEventListener('click', ()=>{}); // placeholder
+
+/* When page loads add a few example rows for convenience (editable) */
+window.addEventListener('load', ()=>{
+  addLesson({ subject: 'English', topic: 'Reading Comprehension' });
+  addLesson({ subject: 'General Science', topic: 'Plants' });
+  addBreak({ note: 'Mid-term Break' });
+  addLesson({ subject: 'Urdu', topic: 'Grammar & Composition' });
+});
+
+/* expose a function for external button to avoid name clash */
+window.previewSelectedClass = previewSelectedClass;
+window.downloadAllGeneratedPdf = downloadAllGeneratedPdf;
+window.downloadAllGeneratedPdfAsync = downloadAllGeneratedPdf;
+window.saveForClass = saveForClass;
+window.addLesson = addLesson;
+window.addBreak = addBreak;
+window.clearAll = clearAll;
+window.autoFillDatesNext = autoFillDatesNext;
+window.preparePrint = () => { printModalA4(); };
+window.downloadAllGeneratedPdf = downloadAllGeneratedPdf;
+window.downloadAllGeneratedPdfAsync = downloadAllGeneratedPdf;
+
+/* Ensure any modal close via escape key */
+document.addEventListener('keydown', (e)=>{ if(e.key==='Escape'){ closePreview(); } });
+
+</script>
+</body>
+</html>
